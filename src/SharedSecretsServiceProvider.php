@@ -6,6 +6,7 @@ use Arzcode\SharedSecrets\Commands\PruneSharedSecretsCommand;
 use Arzcode\SharedSecrets\Commands\UninstallCommand;
 use Arzcode\SharedSecrets\Support\Languages;
 use Arzcode\SharedSecrets\Support\PanelProviders;
+use Arzcode\SharedSecrets\Support\RecipientRoleOptions;
 use Illuminate\Console\Scheduling\Schedule;
 use Spatie\LaravelPackageTools\Commands\InstallCommand;
 use Spatie\LaravelPackageTools\Package;
@@ -55,6 +56,7 @@ class SharedSecretsServiceProvider extends PackageServiceProvider
     {
         // Scoped, so a host's method is called once per request or queued job.
         $this->app->scoped(Languages::HOSTS_BINDING, fn(): mixed => Languages::resolveHosts());
+        $this->app->scoped(RecipientRoleOptions::class);
     }
 
     public function packageBooted(): void

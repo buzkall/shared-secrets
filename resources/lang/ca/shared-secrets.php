@@ -52,6 +52,11 @@ return [
             'helper' => 'Permet que el lector esborri el secret un cop recuperat.'
         ],
 
+        'recipient_role' => [
+            'label'       => 'Rol',
+            'placeholder' => 'Tots els rols'
+        ],
+
         'recipient' => [
             'label'       => 'Destinatari',
             'placeholder' => 'Qualsevol amb l\'enllaç',

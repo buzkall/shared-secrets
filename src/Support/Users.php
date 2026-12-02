@@ -112,11 +112,43 @@ class Users
     {
         $query = static::model()::query();
 
-        if ($modifyQueryUsing instanceof Closure) {
-            $modifyQueryUsing($query);
-        }
+        static::constrain($query, $modifyQueryUsing);
 
         return $query;
+    }
+
+    /**
+     * Applies a host's query modifier with the wheres it adds grouped in
+     * brackets when they contain an orWhere, as Eloquent does for scopes, so
+     * the search, the key lookup and the role filter added around it still
+     * apply to every user it lets through. Joins and orders it adds are kept.
+     *
+     * @param  Builder<Model>  $query
+     * @param  (Closure(Builder<Model>): mixed)|null  $modifyQueryUsing
+     */
+    public static function constrain(Builder $query, ?Closure $modifyQueryUsing): void
+    {
+        if (! $modifyQueryUsing instanceof Closure) {
+            return;
+        }
+
+        $base = $query->getQuery();
+        $count = count($base->wheres);
+
+        $modifyQueryUsing($query);
+
+        $added = array_slice($base->wheres, $count);
+
+        if (collect($added)->doesntContain(fn(mixed $where): bool => is_array($where) && str_contains(Cast::string($where['boolean'] ?? null), 'or'))) {
+            return;
+        }
+
+        $group = $base->forNestedWhere();
+        $group->wheres = $added;
+
+        // The bindings stay on the outer query, in the same order.
+        $base->wheres = array_slice($base->wheres, 0, $count);
+        $base->wheres[] = ['type' => 'Nested', 'query' => $group, 'boolean' => 'and'];
     }
 
     protected static function key(Model $user): int|string

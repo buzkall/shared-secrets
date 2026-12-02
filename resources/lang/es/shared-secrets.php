@@ -52,6 +52,11 @@ return [
             'helper' => 'Permite que el lector borre el secreto una vez recuperado.'
         ],
 
+        'recipient_role' => [
+            'label'       => 'Rol',
+            'placeholder' => 'Todos los roles'
+        ],
+
         'recipient' => [
             'label'       => 'Destinatario',
             'placeholder' => 'Cualquiera con el enlace',

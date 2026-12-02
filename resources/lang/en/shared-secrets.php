@@ -52,6 +52,11 @@ return [
             'helper' => 'Lets the reader delete the secret once retrieved.'
         ],
 
+        'recipient_role' => [
+            'label'       => 'Role',
+            'placeholder' => 'All roles'
+        ],
+
         'recipient' => [
             'label'       => 'Recipient',
             'placeholder' => 'Anyone with the link',

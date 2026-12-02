@@ -10,13 +10,16 @@ return [
     | The model secrets are sent from and targeted to. When null, the model of
     | the default auth provider is used. The title attribute labels a user in
     | the recipient select and the table; the search columns are the ones the
-    | recipient select looks into.
+    | recipient select looks into. The role attribute is the column a role
+    | picked before the recipient filters on, when the plugin offers roles
+    | through ->recipientRoles() without its own filter.
     |
     */
 
     'user_model'           => null,
     'user_title_attribute' => 'name',
     'user_search_columns'  => ['name', 'email'],
+    'user_role_attribute'  => 'role',
 
     /*
     |--------------------------------------------------------------------------

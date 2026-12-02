@@ -24,7 +24,7 @@ Targets: **PHP 8.4+, Laravel 12 or 13, Filament 5.8+, Livewire 4**.
 | `src/Pages/RevealSharedSecret.php` | Public reader page (`SimplePage`) behind the signed route |
 | `src/Actions/` | `CreateSharedSecret`, `ConsumeSharedSecret`, `CloseSharedSecret`, `NotifyRecipient` |
 | `src/Models/` | `SharedSecret` (ULID key), `SharedSecretEvent` |
-| `src/Support/` | `SecretUrl`, `Users`, `Languages`, `RecipientPanels`, `PanelProviders`, `Cast` |
+| `src/Support/` | `SecretUrl`, `Users`, `Languages`, `Enums`, `RecipientRoleOptions`, `RecipientPanels`, `PanelProviders`, `Cast` |
 | `src/Commands/` | `PruneSharedSecretsCommand`, `UninstallCommand` (the install command is built by Spatie from the provider) |
 | `src/Http/Middleware/ProtectRevealResponse.php` | Headers and `HEAD` handling for the reader route |
 
@@ -69,7 +69,7 @@ Each of these has a test that fails if the rule is removed. Do not weaken one wi
 9. **Deleting needs a view.** "Delete it now" is only offered to a reader who has revealed the secret, and only when the sender allowed it.
 10. **The reader page is uncacheable, unframeable, unindexable and sends no referrer**, set by `ProtectRevealResponse`, because a host's own security headers do not cover panel routes.
 11. **Senders see only their own secrets** unless the plugin's `viewAllSecrets()` allows more, and even then the copy-link action is offered to the sender only: for an untargeted secret the link is as good as the content.
-12. **Recipients are scoped everywhere the same way.** The select's preloaded options, its search, its label lookup (which is what validates the submitted id) and `create()` all go through the plugin's `recipientQuery()`.
+12. **Recipients are scoped everywhere the same way.** The select's preloaded options, its search, its label lookup (which is what validates the submitted id) and `create()` all go through `ManageSharedSecrets::recipientQueryModifier()`: the plugin's `recipientQuery()`, narrowed to the role picked when `recipientRoles()` offers some. `Users::constrain()` groups each modifier's wheres, so a host's `orWhere` never escapes the search, the key lookup or the role filter.
 
 ## Install and uninstall commands
 

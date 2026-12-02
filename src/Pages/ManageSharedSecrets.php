@@ -15,6 +15,7 @@ use Arzcode\SharedSecrets\Support\Languages;
 use Arzcode\SharedSecrets\Support\SecretUrl;
 use Arzcode\SharedSecrets\Support\Users;
 use BackedEnum;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Facades\Filament;
@@ -34,6 +35,8 @@ use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontFamily;
 use Filament\Support\Icons\Heroicon;
@@ -155,29 +158,42 @@ class ManageSharedSecrets extends Page implements HasTable
                             ->helperText(__('shared-secrets::shared-secrets.form.allows_deletion.helper'))
                             ->default(true),
 
+                        Select::make('recipient_role')
+                            ->label(__('shared-secrets::shared-secrets.form.recipient_role.label'))
+                            ->placeholder(__('shared-secrets::shared-secrets.form.recipient_role.placeholder'))
+                            ->options(fn(): array => static::plugin()?->getRecipientRoleOptions() ?? [])
+                            ->live()
+                            ->afterStateUpdated(fn(Set $set): mixed => $set('recipient_id', null))
+                            // Narrows the recipient select and is checked again on saving, but never stored on the secret.
+                            ->dehydrated(false)
+                            ->visible(fn(): bool => static::filtersRecipientsByRole()),
+
                         Select::make('recipient_id')
                             ->label(__('shared-secrets::shared-secrets.form.recipient.label'))
                             ->helperText(__('shared-secrets::shared-secrets.form.recipient.helper'))
                             ->placeholder(__('shared-secrets::shared-secrets.form.recipient.placeholder'))
                             ->searchable()
-                            ->options(fn(): array => Users::options(
-                                static::plugin()?->getRecipientQueryModifier(),
+                            ->options(fn(Get $get): array => Users::options(
+                                static::recipientQueryModifier($get('recipient_role')),
                                 labelUsing: static::recipientOptionLabel(...)
                             ))
-                            // The options are rendered with the page: opening the select must not fetch them again.
-                            ->dynamicOptions(false)
-                            // Every user already loaded is filtered in the browser, with no request per keystroke.
+                            // Without roles the options are rendered with the page, so opening the select fetches
+                            // nothing. With them, the rendered select is never redrawn, so the options are fetched
+                            // on opening to follow the role picked.
+                            ->dynamicOptions(fn(): bool => static::filtersRecipientsByRole())
+                            // While every user fits in the options, the loaded ones are filtered in the browser, with
+                            // no request per keystroke; a role only ever narrows them.
                             ->getSearchResultsUsing(static::searchesRecipientsInDatabase()
-                                ? fn(string $search): array => Users::search(
+                                ? fn(Get $get, string $search): array => Users::search(
                                     $search,
-                                    static::plugin()?->getRecipientQueryModifier(),
+                                    static::recipientQueryModifier($get('recipient_role')),
                                     labelUsing: static::recipientOptionLabel(...)
                                 )
                                 : null)
-                            ->getOptionLabelUsing(fn(mixed $value): ?string => static::recipientLabel($value))
+                            ->getOptionLabelUsing(fn(Get $get, mixed $value): ?string => static::recipientLabel($value, $get('recipient_role')))
                             ->visible(fn(): bool => static::plugin()?->hasRecipients() ?? false)
-                            // Shares its row with the language when there is one to pick.
-                            ->columnSpan(fn(): int|string => Languages::configured() ? 1 : 'full'),
+                            // Shares its row with the role when there are roles to pick, with the language otherwise.
+                            ->columnSpan(fn(): int|string => static::filtersRecipientsByRole() || Languages::configured() ? 1 : 'full'),
 
                         Select::make('locale')
                             ->label(__('shared-secrets::shared-secrets.form.locale.label'))
@@ -189,6 +205,8 @@ class ManageSharedSecrets extends Page implements HasTable
                             // Configured before the upgrade migration ran: say what is missing instead of failing on save.
                             ->disabled(fn(): bool => Languages::needsMigration())
                             ->visible(fn(): bool => Languages::configured())
+                            // Shares its row with the recipient, unless the role took that place.
+                            ->columnSpan(fn(): int|string => static::plugin()?->hasRecipients() === true && ! static::filtersRecipientsByRole() ? 1 : 'full')
                     ])
             ]);
     }
@@ -244,7 +262,8 @@ class ManageSharedSecrets extends Page implements HasTable
         $recipient = null;
 
         if ($plugin->hasRecipients() && filled($data['recipient_id'] ?? null)) {
-            $recipient = Users::find(Cast::key($data['recipient_id']), $plugin->getRecipientQueryModifier());
+            // The role is not dehydrated, so it is read from the raw state: a recipient outside it is refused too.
+            $recipient = Users::find(Cast::key($data['recipient_id']), static::recipientQueryModifier($this->data['recipient_role'] ?? null));
 
             if (! $recipient instanceof Model) {
                 throw ValidationException::withMessages([
@@ -465,18 +484,40 @@ class ManageSharedSecrets extends Page implements HasTable
         return SharedSecretsPlugin::get();
     }
 
-    protected static function recipientLabel(mixed $value): ?string
+    /**
+     * The users who can be picked: the plugin's recipientQuery(), narrowed to
+     * the role picked when roles are offered. The options, the search, the
+     * label lookup and create() all go through it.
+     */
+    protected static function recipientQueryModifier(mixed $role): ?Closure
     {
-        $user = Users::find(Cast::key($value), static::plugin()?->getRecipientQueryModifier());
+        $plugin = static::plugin();
+
+        return $plugin?->getRecipientQueryModifier($plugin->hasRecipientRoles() ? Cast::nullableString($role) : null);
+    }
+
+    protected static function recipientLabel(mixed $value, mixed $role = null): ?string
+    {
+        $user = Users::find(Cast::key($value), static::recipientQueryModifier($role));
 
         return $user instanceof Model ? static::recipientOptionLabel($user) : null;
     }
 
+    /**
+     * Counted without the role: when every user fits in the options, so do
+     * the users of any role, and the browser filters the options fetched on
+     * opening.
+     */
     protected static function searchesRecipientsInDatabase(): bool
     {
         $plugin = static::plugin();
 
         return $plugin?->hasRecipients() === true && Users::exceedOptions($plugin->getRecipientQueryModifier());
+    }
+
+    protected static function filtersRecipientsByRole(): bool
+    {
+        return static::plugin()?->hasRecipientRoles() ?? false;
     }
 
     protected static function recipientOptionLabel(Model $user): string

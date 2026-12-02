@@ -2,6 +2,26 @@
 
 All notable changes to `arzcode/shared-secrets` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-02
+
+### Added
+
+- `->recipientRoles()` on the plugin adds a role select before the recipient, narrowing the users the recipient select lists and searches to the role picked. It takes a backed enum class (labelled with `getLabel()` when it implements `HasLabel`), a `value => label` array or a closure returning one: `->recipientRoles(UserRole::class)`. Users are filtered on the new `user_role_attribute` config key (`role`) unless a `filterUsing` closure is given, which receives `$query` and `$role` (`fn (Builder $query, string $role) => $query->role($role)` for spatie/laravel-permission). Changing the role clears the recipient, and saving refuses a recipient outside the role picked. The role is not stored on the secret, and `->recipientQuery()` still decides who can be picked. A roles closure is evaluated once per request or queued job, so a long-lived worker such as Octane never keeps a stale list.
+
+### Changed
+
+- With roles offered, the recipient select fetches its options when opened, so they follow the role picked. It still filters them in the browser while every user fits in the options, and searches the database only past that.
+- With roles and a language selector both offered, the role and the recipient share a row and the language takes the next one in full; the language also takes a full row when secrets cannot be targeted.
+
+### Fixed
+
+- An `orWhere` in `->recipientQuery()` no longer escapes the conditions added after it: the recipient search, the check of the submitted recipient and the role filter now apply to every user the query lets through.
+
+### Upgrading
+
+- A published config file has no `user_role_attribute` key; the role filter then uses the `role` column. Add the key to `config/shared-secrets.php` only if your users keep their role in another column.
+- If your `->recipientQuery()` uses `orWhere` and relied on the conditions after it binding only to its last branch, the select now lists fewer users: the search and the recipient check apply to every branch of the query.
+
 ## [1.3.0] - 2026-11-12
 
 ### Added

@@ -81,9 +81,27 @@ SharedSecretsPlugin::make()
     ->recipients(true)                               // allow targeting a user of the site
     ->recipientQuery(fn ($query) => $query->where('active', true))
     ->recipientLabel(fn (User $user) => "{$user->name} {$user->surname} · {$user->role->getLabel()}") // default: user_title_attribute
+    ->recipientRoles(UserRole::class)                // a role select before the recipient; default: none
     ->revealPath('secret')                           // URL segment of the reader link, inside the panel path
     ->revealLogoHeight('6rem');                      // logo height on the reader page; null keeps the panel's
 ```
+
+### Recipient roles
+
+`->recipientRoles()` adds a role select before the recipient, which narrows the users it lists to that role. It takes a
+backed enum class (labelled with `getLabel()` when it implements Filament's `HasLabel`), a `value => label` array or a
+closure returning one. Users are filtered on the `user_role_attribute` column from the config (`role`); pass
+`filterUsing` when roles live elsewhere, for instance with spatie/laravel-permission:
+
+```php
+->recipientRoles(
+    fn () => Role::pluck('name', 'name')->all(),
+    filterUsing: fn (Builder $query, string $role) => $query->role($role),
+)
+```
+
+The role is not stored on the secret. It narrows the select, and saving refuses a recipient outside the role picked;
+`->recipientQuery()` still decides who can be picked at all. A closure is evaluated once per request.
 
 Lifetimes, the maximum number of views, passphrase throttling, the retention of closed secrets and the notification
 channels are set in `config/shared-secrets.php`.

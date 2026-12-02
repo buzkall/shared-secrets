@@ -5,6 +5,8 @@ namespace Arzcode\SharedSecrets;
 use Arzcode\SharedSecrets\Http\Middleware\ProtectRevealResponse;
 use Arzcode\SharedSecrets\Pages\ManageSharedSecrets;
 use Arzcode\SharedSecrets\Pages\RevealSharedSecret;
+use Arzcode\SharedSecrets\Support\Enums;
+use Arzcode\SharedSecrets\Support\RecipientRoleOptions;
 use Arzcode\SharedSecrets\Support\SecretUrl;
 use Arzcode\SharedSecrets\Support\Users;
 use BackedEnum;
@@ -16,6 +18,7 @@ use Filament\Support\Concerns\EvaluatesClosures;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Route;
 use LogicException;
@@ -32,6 +35,11 @@ class SharedSecretsPlugin implements Plugin
     protected bool|Closure $hasRecipients = true;
     protected ?Closure $modifyRecipientQueryUsing = null;
     protected ?Closure $recipientLabelUsing = null;
+
+    /** @var array<array-key, mixed>|class-string<BackedEnum>|Closure|null */
+    protected array|string|Closure|null $recipientRoles = null;
+
+    protected ?Closure $filterRecipientsByRoleUsing = null;
     protected string $revealPath = 'secret';
     protected ?string $revealLogoHeight = '6rem';
     protected string|UnitEnum|Closure|null $navigationGroup = null;
@@ -159,9 +167,98 @@ class SharedSecretsPlugin implements Plugin
         return $this;
     }
 
-    public function getRecipientQueryModifier(): ?Closure
+    /**
+     * The recipient query modifier, narrowed to the users holding a role when
+     * one of the offered roles is given.
+     */
+    public function getRecipientQueryModifier(?string $role = null): ?Closure
     {
-        return $this->modifyRecipientQueryUsing;
+        $modifier = $this->modifyRecipientQueryUsing;
+
+        if (blank($role) || ! array_key_exists($role, $this->getRecipientRoleOptions())) {
+            return $modifier;
+        }
+
+        // Each part is grouped, so an orWhere in one never escapes the other.
+        return function(Builder $query) use ($modifier, $role): void {
+            Users::constrain($query, $modifier);
+            Users::constrain($query, fn(Builder $query) => $this->filterRecipientsByRole($query, $role));
+        };
+    }
+
+    /**
+     * Offer a role select before the recipient, narrowing the users it lists.
+     * Takes a backed enum class (labelled by getLabel() when it implements
+     * HasLabel), a value => label array or a closure returning one. Users are
+     * filtered on the user_role_attribute column from the config unless a
+     * filterUsing closure is given, which receives the user query as $query
+     * and the picked value as $role (for Spatie roles: $query->role($role)).
+     *
+     * @param  array<array-key, mixed>|class-string<BackedEnum>|Closure|null  $roles
+     */
+    public function recipientRoles(array|string|Closure|null $roles, ?Closure $filterUsing = null): static
+    {
+        $this->recipientRoles = $roles;
+        $this->filterRecipientsByRoleUsing = $filterUsing;
+
+        app(RecipientRoleOptions::class)->forget($this);
+
+        return $this;
+    }
+
+    public function hasRecipientRoles(): bool
+    {
+        return $this->hasRecipients() && $this->getRecipientRoleOptions() !== [];
+    }
+
+    /**
+     * Evaluated once per request, since a closure may query the database.
+     *
+     * @return array<string, string>
+     */
+    public function getRecipientRoleOptions(): array
+    {
+        return app(RecipientRoleOptions::class)->remember($this, $this->resolveRecipientRoleOptions(...));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function resolveRecipientRoleOptions(): array
+    {
+        $roles = $this->evaluate($this->recipientRoles);
+
+        if (is_string($roles)) {
+            if (! is_subclass_of($roles, BackedEnum::class)) {
+                throw new LogicException('The shared secrets recipient roles must be a backed enum class, an array or a closure.');
+            }
+
+            return Enums::options($roles);
+        }
+
+        $options = [];
+
+        foreach (is_array($roles) ? $roles : [] as $value => $label) {
+            if (is_scalar($label) && filled($label)) {
+                $options[(string)$value] = (string)$label;
+            }
+        }
+
+        return $options;
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     */
+    protected function filterRecipientsByRole(Builder $query, string $role): void
+    {
+        if ($this->filterRecipientsByRoleUsing instanceof Closure) {
+            $this->evaluate($this->filterRecipientsByRoleUsing, ['query' => $query, 'role' => $role], [Builder::class => $query]);
+
+            return;
+        }
+
+        $query->where(config()->string('shared-secrets.user_role_attribute', 'role'), $role);
     }
 
     /**

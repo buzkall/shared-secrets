@@ -5,7 +5,6 @@ namespace Arzcode\SharedSecrets\Support;
 use Arzcode\SharedSecrets\Models\SharedSecret;
 use BackedEnum;
 use Closure;
-use Filament\Support\Contracts\HasLabel;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Schema;
@@ -76,7 +75,7 @@ class Languages
 
         return once(fn(): array => match (true) {
             $source === null                           => [],
-            is_subclass_of($source, BackedEnum::class) => static::enumOptions($source),
+            is_subclass_of($source, BackedEnum::class) => Enums::options($source),
             is_subclass_of($source, Model::class)      => static::modelOptions($source),
             default                                    => []
         });
@@ -210,23 +209,6 @@ class Languages
             app()->setLocale($previousLocale);
             Lang::setFallback($previousFallback);
         }
-    }
-
-    /**
-     * @param  class-string<BackedEnum>  $enum
-     * @return array<string, string>
-     */
-    protected static function enumOptions(string $enum): array
-    {
-        $options = [];
-
-        foreach ($enum::cases() as $case) {
-            $label = $case instanceof HasLabel ? $case->getLabel() : null;
-
-            $options[(string)$case->value] = is_string($label) && filled($label) ? $label : $case->name;
-        }
-
-        return $options;
     }
 
     /**
